@@ -60,6 +60,7 @@ Chip8::Chip8() : randGen(std::chrono::system_clock::now().time_since_epoch().cou
     table[0xE] = &Chip8::TableE;
     table[0xF] = &Chip8::TableF;
 
+    // making the table slots that we don't want, null
     for (size_t i = 0; i < 0xE; i++)
     {
         table0[i] = &Chip8::OP_NULL;
@@ -68,7 +69,7 @@ Chip8::Chip8() : randGen(std::chrono::system_clock::now().time_since_epoch().cou
     }
 
     table0[0x0] = &Chip8::OP_00E0;
-    table[0xE] = &Chip8::OP_00EE;
+    table0[0xE] = &Chip8::OP_00EE;
 
     
     table8[0x0] = &Chip8::OP_8xy0;
@@ -84,8 +85,9 @@ Chip8::Chip8() : randGen(std::chrono::system_clock::now().time_since_epoch().cou
     tableE[0x1] = &Chip8::OP_ExA1;
     tableE[0xE] = &Chip8::OP_Ex9E;
 
+    // making the table slots that we don't want, null
     for (size_t i = 0; i < 0x65; i++)
-        tableF[i] = OP_NULL;
+        tableF[i] = &Chip8::OP_NULL;
 
     tableF[0x07] = &Chip8::OP_Fx07;
     tableF[0x0A] = &Chip8::OP_Fx0A;
@@ -96,6 +98,271 @@ Chip8::Chip8() : randGen(std::chrono::system_clock::now().time_since_epoch().cou
     tableF[0x33] = &Chip8::OP_Fx33;
     tableF[0x55] = &Chip8::OP_Fx55;
     tableF[0x65] = &Chip8::OP_Fx65;
+}
 
-    
+void Chip8::loadROM(const char* filename)
+{
+    // jumping at the end of the file right after openning it
+    std::ifstream file(filename, std::ios::binary | std::ios::ate);
+
+    if (file.is_open())
+    {
+        // get the size of the file for allocating the buffer
+        std::streampos size = file.tellg();
+
+        char* buffer = new char[size];
+
+        // go to the beginning of the file
+        file.seekg(0, std::ios::beg);
+        file.read(buffer, size);
+        file.close();
+
+        // loading the buffer to the ROM's memmory starting at 0x200
+        for (int i = 0; i < size; i++)
+            memory[START_ADDRESS + i] = buffer[i];
+
+        delete[] buffer;
+    }
+}
+
+void Chip8::cycle()
+{
+    // fetch 2 bytes
+    opcode = (memory[pc] << 8u) | memory[pc + 1];
+
+    // increment of pc
+    pc += 2;
+
+    // decode and execute
+    ((*this).*(table[(opcode & 0xF000u) >> 12u]))();
+
+    // I have no idea about the part bellow.(yet)
+    // Decrement the delay timer if it's been set
+	if (delayTimer > 0)
+	{
+		--delayTimer;
+	}
+
+	// Decrement the sound timer if it's been set
+	if (soundTimer > 0)
+	{
+		--soundTimer;
+	}
+}
+
+void Chip8::Table0()
+{
+    ((*this).*(table0[opcode & 0x000Fu]))();
+}
+
+void Chip8::Table8()
+{
+    ((*this).*(table8[opcode & 0x000Fu]))();
+}
+
+void Chip8::TableE()
+{
+    ((*this).*(tableE[opcode & 0x000Fu]))();
+}
+
+void Chip8::TableF()
+{
+    ((*this).*(tableF[opcode & 0x000Fu]))();
+}
+
+void Chip8::OP_NULL()
+{}
+
+void Chip8::OP_00E0()
+{
+    memset(video, 0, sizeof(video));
+}
+
+void Chip8::OP_00EE()
+{
+    sp--;
+    pc = stack[sp];
+}
+
+void Chip8::OP_1nnn()
+{
+   uint16_t address = opcode & 0x0FFFu;
+   
+   pc = address;
+}
+
+void Chip8::OP_2nnn()
+{
+    uint16_t address = opcode & 0xFFFu;
+
+    stack[sp] = pc;
+    sp++;
+    pc = address;
+}
+
+void Chip8::OP_3xkk()
+{
+    uint8_t Vx = (opcode & 0x0F00) >> 8u;
+    uint8_t byte = opcode & 0x00FFu;
+
+    if (registers[Vx] == byte)
+        pc += 2;
+}
+
+void Chip8::OP_4xkk()
+{
+    uint8_t Vx = (opcode & 0x0F00) >> 8u;
+    uint8_t byte = opcode & 0x00FFu;
+
+    if (registers[Vx] != byte)
+        pc += 2;
+}
+
+void Chip8::OP_5xy0()
+{
+    uint8_t Vx = (opcode & 0x0F00) >> 8u;
+    uint8_t Vy = opcode & 0x00F0u >> 4u;
+
+    if (registers[Vx] == registers[Vy])
+        pc += 2;
+}
+
+void Chip8::OP_6xkk()
+{
+    uint8_t Vx = (opcode & 0x0F00) >> 8u;
+    uint8_t byte = opcode & 0x00FFu;
+
+    registers[Vx] = byte;
+}
+
+void Chip8::OP_7xkk()
+{
+    uint8_t Vx = (opcode & 0x0F00) >> 8u;
+    uint8_t byte = opcode & 0x00FFu;
+
+    registers[Vx] += byte;
+}
+
+void Chip8::OP_8xy0()
+{
+    uint8_t Vx = (opcode & 0x0F00) >> 8u;
+    uint8_t Vy = opcode & 0x00F0u >> 4u;
+
+    registers[Vx] = registers[Vy];
+}
+
+void Chip8::OP_8xy1()
+{
+    uint8_t Vx = (opcode & 0x0F00u) >> 8u;
+	uint8_t Vy = (opcode & 0x00F0u) >> 4u;
+
+	registers[Vx] |= registers[Vy];
+}
+
+void Chip8::OP_8xy2()
+{
+	uint8_t Vx = (opcode & 0x0F00u) >> 8u;
+	uint8_t Vy = (opcode & 0x00F0u) >> 4u;
+
+	registers[Vx] &= registers[Vy];
+}
+
+void Chip8::OP_8xy3()
+{
+	uint8_t Vx = (opcode & 0x0F00u) >> 8u;
+	uint8_t Vy = (opcode & 0x00F0u) >> 4u;
+
+	registers[Vx] ^= registers[Vy];
+}
+
+void Chip8::OP_8xy4()
+{
+    uint8_t Vx = (opcode & 0x0F00u) >> 8u;
+	uint8_t Vy = (opcode & 0x00F0u) >> 4u;
+
+    uint16_t sum = registers[Vx] + registers[Vy];
+
+    if (sum > 255u)
+        registers[0xF] = 1;
+    else
+        registers[0xF] = 0;
+
+    registers[Vx] = sum & 0xFFu;
+}
+
+void Chip8::OP_8xy5()
+{
+    uint8_t Vx = (opcode & 0x0F00u) >> 8u;
+	uint8_t Vy = (opcode & 0x00F0u) >> 4u;
+
+    if (registers[Vx] > registers[Vy])
+        registers[0xF] = 1;
+    else
+        registers[0xF] = 0;
+
+    registers[Vx] -= registers[Vy];
+}
+
+void Chip8::OP_8xy6()
+{
+    uint8_t Vx = (opcode & 0x0F00u) >> 8u;
+
+    // save lsb in V[F]
+    registers[0xF] = (registers[Vx] & 0x1u);
+
+    registers[Vx] >>= 1u; // *
+}
+
+void Chip8::OP_8xy7()
+{
+    uint8_t Vx = (opcode & 0x0F00u) >> 8u;
+	uint8_t Vy = (opcode & 0x00F0u) >> 4u;
+
+    if (registers[Vy] > registers[Vx])
+        registers[0xF] = 1;
+    else
+        registers[0xF] = 0;
+
+    registers[Vx] = registers[Vy] - registers[Vx];
+}
+
+void Chip8::OP_8xyE()
+{
+    u_int8_t Vx = (opcode & 0x0F00u) >> 8u;
+
+    // save msb in V[F]
+    registers[0xF] = (registers[Vx] & 0x80u) >> 7u;
+
+    registers[Vx] <<= 1u;
+}
+
+void Chip8::OP_9xy0()
+{
+    uint8_t Vx = (opcode & 0x0F00u) >> 8u;
+    uint8_t Vy = (opcode & 0x00F0u) >> 4u;
+
+    if (registers[Vx] != registers[Vy])
+        pc += 2;
+}
+
+void Chip8::OP_Annn()
+{
+    uint16_t address = opcode & 0x0FFFu;
+
+    index = address;
+}
+
+void Chip8::OP_Bnnn()
+{
+    uint16_t address = opcode & 0x0FFFu;
+
+    pc = address + registers[0];
+}
+
+void Chip8::OP_Cxkk()
+{
+    uint8_t Vx = (opcode & 0x0F00u) >> 8u;
+	uint8_t byte = opcode & 0x00FFu;
+
+    registers[Vx] = randByte(randGen) & byte;
 }
