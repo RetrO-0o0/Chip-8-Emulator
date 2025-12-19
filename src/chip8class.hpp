@@ -12,7 +12,7 @@ const unsigned int VIDEO_WIDTH {64};
 
 class Chip8{
 public:
-    uint16_t video[VIDEO_HEIGHT * VIDEO_WIDTH]{};
+    uint32_t video[VIDEO_HEIGHT * VIDEO_WIDTH]{};
     uint8_t keypad[KEY_COUNT]{};
     
     Chip8();
